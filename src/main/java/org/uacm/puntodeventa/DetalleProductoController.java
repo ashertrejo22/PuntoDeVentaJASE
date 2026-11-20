@@ -4,6 +4,7 @@ import javafx.fxml.FXML;
 import javafx.scene.control.Label;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
+import org.uacm.puntodeventa.Clases.GestorImagenes;
 import org.uacm.puntodeventa.Clases.Producto;
 
 public class DetalleProductoController {
@@ -24,9 +25,8 @@ public class DetalleProductoController {
 
         if (p.getRutaImag() != null && !p.getRutaImag().isEmpty()) {
         try {
-            imgProducto.setImage(new Image(p.getRutaImag()));
-        } catch (Exception e) {
-            
+            imgProducto.setImage(GestorImagenes.cargarImagen(p.getRutaImag(), 150, 150));        
+        }catch (Exception e) {     
             System.out.println("Error al cargar la imagen. La ruta no es válida: " + p.getRutaImag());
             imgProducto.setImage(null); // Dejamos el espacio en blanco
         }

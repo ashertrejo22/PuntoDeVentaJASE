@@ -8,6 +8,7 @@ import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.text.Text;
 import javafx.stage.Stage;
+import org.uacm.puntodeventa.Clases.GestorImagenes;
 import org.uacm.puntodeventa.Clases.Producto;
 
 public class RegistroExitosoController {
@@ -78,8 +79,7 @@ public class RegistroExitosoController {
         if (imgProducto != null) {
             if (p.getRutaImag() != null && !p.getRutaImag().isEmpty()) {
                 try {
-                    Image imagen = new Image(p.getRutaImag(), 150, 150, true, true);
-                    imgProducto.setImage(imagen);
+                    imgProducto.setImage(GestorImagenes.cargarImagen(p.getRutaImag(), 150, 150));                    
                 } catch (Exception e) {
                     imgProducto.setImage(null);
                 }

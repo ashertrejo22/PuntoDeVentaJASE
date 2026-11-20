@@ -2,8 +2,12 @@ package org.uacm.puntodeventa;
 
 import java.io.IOException;
 import java.net.URL;
+import java.sql.SQLException;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ResourceBundle;
+import java.util.concurrent.ThreadLocalRandom;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.collections.transformation.FilteredList;
@@ -24,33 +28,55 @@ import org.uacm.puntodeventa.Clases.Producto;
 import org.uacm.puntodeventa.Clases.InformacionProductos;
 import org.uacm.puntodeventa.Clases.ProductoCarrito;
 import org.uacm.puntodeventa.Clases.Venta;
-import org.uacm.puntodeventa.Clases.RegistroVentas;
 import org.uacm.puntodeventa.DB.DetalleABD;
+import org.uacm.puntodeventa.Clases.CorteCaja;
+import org.uacm.puntodeventa.cortecaja.CorteCajaServicio;
 import org.uacm.puntodeventa.DB.VentaABD;
 
 public class PantallaPrincipalController implements Initializable {
 
-    @FXML private TextField busquedaCarrito;
-    @FXML private Button btnAgregarCarrito;
-    @FXML private TableView<ProductoCarrito> tableViewCarrito;
-    @FXML private TableColumn<ProductoCarrito, Integer> colId;
-    @FXML private TableColumn<ProductoCarrito, String> colNombre;
-    @FXML private TableColumn<ProductoCarrito, Double> colCantidad; 
-    @FXML private TableColumn<ProductoCarrito, Double> colPrecio;
-    @FXML private TableColumn<ProductoCarrito, Double> colTotal;
-    @FXML private Label lblArticulosCount;
-    @FXML private Label lblTotal;
+    @FXML
+    private TextField busquedaCarrito;
+    @FXML
+    private Button btnAgregarCarrito;
+    @FXML
+    private TableView<ProductoCarrito> tableViewCarrito;
+    @FXML
+    private TableColumn<ProductoCarrito, Integer> colId;
+    @FXML
+    private TableColumn<ProductoCarrito, String> colNombre;
+    @FXML
+    private TableColumn<ProductoCarrito, Double> colCantidad;
+    @FXML
+    private TableColumn<ProductoCarrito, Double> colPrecio;
+    @FXML
+    private TableColumn<ProductoCarrito, Double> colTotal;
+    @FXML
+    private Label lblArticulosCount;
+    @FXML
+    private Label lblTotal;
     private Button btnMonedero;
-    @FXML private Button btnReportes;
-    @FXML private Button btnEliminar;
-    @FXML private Button btnDescuentos;
-    @FXML private Button btnCobrar;
-    @FXML private Button botonMas;
-    @FXML private Button botonMenos;
-    @FXML private Button btnCerrarSesion;
+    @FXML
+    private Button btnReportes;
+    @FXML
+    private Button btnInventario;
+    @FXML
+    private Button btnEliminar;
+    @FXML
+    private Button btnCobrar;
+    @FXML
+    private Button botonMas;
+    @FXML
+    private Button botonMenos;
+    @FXML
+    private Button btnCerrarSesion;
     private Button btnCambiar;
-    @FXML private Label lblSesion;
-    @FXML private Label lblFecha;
+    @FXML
+    private Label lblSesion;
+    @FXML
+    private Label lblFecha;
+    @FXML
+    private Button btnDescuentos;
 
     private ObservableList<Producto> list = InformacionProductos.getInstance().getProductos();
     private ObservableList<ProductoCarrito> carritoList = FXCollections.observableArrayList();
@@ -58,8 +84,10 @@ public class PantallaPrincipalController implements Initializable {
     private Popup suggestionPopup;
     private ListView<Producto> suggestionList;
 
-    private int nivelUsuarioActual;
+    private int nivelUsuarioActual = 1;
+    private String nombreUsuarioActual = "CAJERO GENERAL";
     private LocalDate fecha_actual = LocalDate.now();
+    private int idUsuarioActual = 1;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
@@ -68,7 +96,9 @@ public class PantallaPrincipalController implements Initializable {
         colCantidad.setCellValueFactory(new PropertyValueFactory<>("cantidad"));
         colPrecio.setCellValueFactory(new PropertyValueFactory<>("precio"));
         colTotal.setCellValueFactory(new PropertyValueFactory<>("total"));
-        
+
+        tableViewCarrito.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+
         if (lblFecha != null) {
             lblFecha.setText(fecha_actual.toString());
         }
@@ -94,7 +124,6 @@ public class PantallaPrincipalController implements Initializable {
                     tableViewCarrito.refresh();
                     return;
                 }
-
                 if (nuevaCantidad <= 0) {
                     throw new IllegalArgumentException("La cantidad debe ser mayor a 0.");
                 }
@@ -111,15 +140,14 @@ public class PantallaPrincipalController implements Initializable {
                 item.setCantidad(nuevaCantidad);
                 actualizarTotales();
                 tableViewCarrito.refresh();
-
             } catch (IllegalArgumentException | IllegalStateException e) {
                 mostrarAlerta(e.getMessage());
-                tableViewCarrito.refresh(); 
+                tableViewCarrito.refresh();
             }
         });
 
         tableViewCarrito.setItems(carritoList);
-        filteredProducts = new FilteredList<>(list, p -> true);
+        filteredProducts = new FilteredList<>(list, p -> p.getStock() > 0);
         suggestionList = new ListView<>(filteredProducts);
 
         suggestionList.setCellFactory(lv -> new ListCell<Producto>() {
@@ -144,6 +172,9 @@ public class PantallaPrincipalController implements Initializable {
         busquedaCarrito.textProperty().addListener((obs, oldVal, newVal) -> {
             String lower = (newVal == null) ? "" : newVal.toLowerCase();
             filteredProducts.setPredicate(p -> {
+                if (p.getStock() <= 0) {
+                    return false;
+                }
                 if (lower.isEmpty()) {
                     return true;
                 }
@@ -170,33 +201,26 @@ public class PantallaPrincipalController implements Initializable {
     }
 
     private void agregarProductoDirecto(Producto seleccionado) throws IllegalStateException {
-        double cantidadAAgregar = 1.0; 
+        double cantidadAAgregar = 1.0;
 
-        // Verificamos si es a Granel usando la herencia
         if (seleccionado instanceof org.uacm.puntodeventa.Clases.ProductoGranel || "Granel".equalsIgnoreCase(seleccionado.getTipo())) {
             try {
-                // Cargar el diseño FXML de la ventana de granel
-                FXMLLoader loader = new FXMLLoader(PantallaPrincipalController.class.getResource("/pantallas/CantidadGranel.fxml")); 
+                FXMLLoader loader = new FXMLLoader(PantallaPrincipalController.class.getResource("/pantallas/CantidadGranel.fxml"));
                 Parent root = loader.load();
-                
                 CantidadGranelController controller = loader.getController();
-                
                 Stage stage = new Stage();
                 stage.setScene(new Scene(root));
                 stage.setTitle("Producto a Granel");
-                stage.initModality(javafx.stage.Modality.APPLICATION_MODAL); 
+                stage.initModality(javafx.stage.Modality.APPLICATION_MODAL);
                 stage.setResizable(false);
-                
-                stage.showAndWait(); 
-                
-                double peso = controller.getCantidadFinal();
-                
-                if (peso == -1.0) {
-                    return; // El usuario canceló la operación
-                } else {
-                    cantidadAAgregar = peso; 
-                }
+                stage.showAndWait();
 
+                double peso = controller.getCantidadFinal();
+                if (peso == -1.0) {
+                    return;
+                } else {
+                    cantidadAAgregar = peso;
+                }
             } catch (Exception e) {
                 e.printStackTrace();
                 throw new IllegalStateException("Error al abrir ventana de cantidad a granel.");
@@ -224,17 +248,37 @@ public class PantallaPrincipalController implements Initializable {
         actualizarTotales();
     }
 
-    public void configurarPermisos(int nivel, String nombreUsuario) {
+    public void configurarPermisos(int nivel, String nombreUsuario, int idUsuario) {
         this.nivelUsuarioActual = nivel;
+        this.idUsuarioActual = idUsuario;
+        if (nombreUsuario != null && !nombreUsuario.trim().isEmpty()) {
+            this.nombreUsuarioActual = nombreUsuario.trim();
+        }
+
         if (lblSesion != null) {
             String rol = (nivel == 1) ? "Administrador" : "Empleado";
-            lblSesion.setText("Sesión: " + rol);
+
+            if (rol.equalsIgnoreCase(this.nombreUsuarioActual)) {
+                lblSesion.setText("Sesión: " + rol);
+            } else {
+                lblSesion.setText("Sesión: " + rol + " (" + this.nombreUsuarioActual + ")");
+            }
         }
 
         if (nivel == 2) {
-            if (btnReportes != null) btnReportes.setDisable(true);
-            if (btnMonedero != null) btnMonedero.setDisable(true);
-            if (btnCambiar != null) btnCambiar.setDisable(true);
+            if (btnInventario != null) {
+                btnInventario.setDisable(false);
+            }
+            if (btnReportes != null) {
+                btnReportes.setDisable(true);
+            }
+        } else {
+            if (btnInventario != null) {
+                btnInventario.setDisable(false);
+            }
+            if (btnReportes != null) {
+                btnReportes.setDisable(false);
+            }
         }
     }
 
@@ -243,7 +287,6 @@ public class PantallaPrincipalController implements Initializable {
         try {
             FXMLLoader loader = new FXMLLoader(PantallaPrincipalController.class.getResource("/pantallas/Login.fxml"));
             Parent root = loader.load();
-
             Stage stage = new Stage();
             stage.setTitle("Login");
             stage.setScene(new Scene(root, 380, 520));
@@ -263,7 +306,6 @@ public class PantallaPrincipalController implements Initializable {
             if (texto.isEmpty()) {
                 throw new IllegalArgumentException("/pantallas/OpcionValida.fxml");
             }
-
             Producto seleccionado = list.stream()
                     .filter(p -> p.getNombre().equalsIgnoreCase(texto) || String.valueOf(p.getID_producto()).equals(texto))
                     .findFirst()
@@ -276,7 +318,6 @@ public class PantallaPrincipalController implements Initializable {
             agregarProductoDirecto(seleccionado);
             busquedaCarrito.clear();
             suggestionPopup.hide();
-
         } catch (IllegalArgumentException | IllegalStateException e) {
             if (e.getMessage() != null && e.getMessage().startsWith("/pantallas/")) {
                 mostrarMensaje(e.getMessage());
@@ -294,80 +335,87 @@ public class PantallaPrincipalController implements Initializable {
         lblArticulosCount.setText(String.format("%.2f", totalArticulos));
         lblTotal.setText(String.format("$%.2f", totalPagar));
     }
+
     @FXML
-private void cobrar(ActionEvent event) {
-    try {
+    private void cobrar(ActionEvent event) {
         if (carritoList.isEmpty()) {
-            throw new IllegalStateException("/pantallas/AlertaCobrar.fxml");
+            mostrarAlerta("El carrito está vacío. Agregue productos antes de cobrar.");
+            return;
         }
 
-        // 1. Validar stock suficiente para todos los productos
-        for (ProductoCarrito item : carritoList) {
-            Producto original = list.stream()
-                    .filter(p -> p.getID_producto() == item.getId())
-                    .findFirst()
-                    .orElseThrow(() -> new IllegalStateException("El producto " + item.getNombre() + " ya no existe en el inventario."));
-
-            if (original.getStock() < item.getCantidad()) {
-                throw new IllegalStateException("Stock insuficiente para " + original.getNombre());
-            }
-        }
-
-        // 2. Crear objeto Venta con los datos del carrito
-        Venta nuevaVenta = new Venta(carritoList); // Asegúrate de que el constructor copie la lista y calcule el total
-        System.out.println("Total calculado en memoria: " + nuevaVenta.getTotal());
-        // 3. Guardar la venta en la BD y obtener el ID generado
-        int idVenta = VentaABD.insertar(nuevaVenta); // Debe devolver el id_venta
-
-        // 4. Guardar cada detalle de venta y actualizar el stock en BD
-        for (ProductoCarrito item : carritoList) {
-            // Insertar detalle
-            DetalleABD.insertar(idVenta, item.getId(), item.getCantidad(), item.getPrecio());
-
-            // Reducir stock en la base de datos (y en la lista observable)
-            Producto original = list.stream()
-                    .filter(p -> p.getID_producto() == item.getId())
-                    .findFirst().get();
-            double nuevoStock = original.getStock() - item.getCantidad();
-            InformacionProductos.getInstance().actualizarStock(item.getId(), nuevoStock);
-        }
-
-        // 5. Generar ticket y mostrarlo
-        String textoTicket = nuevaVenta.generarTicket();
-        abrirVentanaTicket(textoTicket);
-
-        // 6. Mostrar mensaje de éxito
-        Alert alert = new Alert(Alert.AlertType.INFORMATION);
-        alert.setTitle("Venta realizada");
-        alert.setHeaderText(null);
-        alert.setContentText("Total a pagar: " + lblTotal.getText() + "\nGracias por su compra.");
-        alert.showAndWait();
-
-        // 7. Limpiar carrito
-        carritoList.clear();
-        actualizarTotales();
-
-    } catch (IllegalStateException e) {
-        if (e.getMessage() != null && e.getMessage().startsWith("/pantallas/")) {
-            mostrarMensaje(e.getMessage());
-        } else {
+        // BR-3: no se permite vender sin un turno de caja abierto
+        CorteCaja turno;
+        try {
+            turno = new CorteCajaServicio().exigirTurnoAbierto(this.idUsuarioActual);
+        } catch (IllegalStateException e) {
             mostrarAlerta(e.getMessage());
+            return;
+        } catch (SQLException e) {
+            e.printStackTrace();
+            mostrarAlertaError("Error de Base de Datos", "No se pudo consultar el turno de caja.");
+            return;
         }
-    } catch (Exception e) {
-        mostrarAlertaError("Error de Cobro", "Ocurrió un error inesperado durante el cobro.");
-        e.printStackTrace();
+
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/pantallas/tipoPago.fxml"));
+            Parent root = loader.load();
+            TipoPagoController pagoController = loader.getController();
+
+            double totalVenta = carritoList.stream().mapToDouble(ProductoCarrito::getTotal).sum();
+            pagoController.setTotalAPagar(totalVenta);
+
+            Stage stagePago = new Stage();
+            stagePago.setTitle("Método de Pago");
+            stagePago.setScene(new Scene(root));
+            stagePago.initModality(javafx.stage.Modality.APPLICATION_MODAL);
+            stagePago.showAndWait();
+
+            String metodoFinal = pagoController.getMetodoSeleccionado();
+            if (metodoFinal != null) {
+                // Ahora obtenemos el rastreo validado directamente del controlador modal
+                String numRastreo = pagoController.getNumeroRastreo();
+
+                // Crea la venta incluyendo cajero, número de empleado y clave de rastreo
+                Venta nuevaVenta = new Venta(
+                        carritoList,
+                        totalVenta,
+                        totalVenta,
+                        0.0,
+                        metodoFinal,
+                        numRastreo,
+                        this.idUsuarioActual,
+                        this.nombreUsuarioActual
+                );
+
+                try {
+                    // Guarda la venta y descuenta el stock en BD y memoria local
+                    int idVenta = VentaABD.insertar(nuevaVenta, turno.getIdCorte());
+                    for (ProductoCarrito item : carritoList) {
+                        DetalleABD.insertar(idVenta, item.getId(), item.getCantidad(), item.getPrecio());
+                    }
+                } catch (Exception ebd) {
+                    ebd.printStackTrace();
+                    mostrarAlertaError("Error de Base de Datos", "No se pudo guardar la venta en SQLite.");
+                }
+
+                abrirVentanaTicket(nuevaVenta.generarTicket());
+
+                carritoList.clear();
+                actualizarTotales();
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+            mostrarAlertaError("Error", "No se pudo cargar la pantalla de pago.");
+        }
     }
-}
 
     @FXML
     public void abrirInventario(ActionEvent event) {
         try {
             FXMLLoader loader = new FXMLLoader(PantallaPrincipalController.class.getResource("/pantallas/Inventario.fxml"));
             Parent root = loader.load();
-
             InventarioController invController = loader.getController();
             invController.configurarPermisos(this.nivelUsuarioActual);
-
             Stage stage = new Stage();
             stage.setTitle("INVENTARIO");
             stage.setScene(new Scene(root));
@@ -383,10 +431,8 @@ private void cobrar(ActionEvent event) {
         try {
             FXMLLoader loader = new FXMLLoader(PantallaPrincipalController.class.getResource("/pantallas/ticket.fxml"));
             Parent root = loader.load();
-
             TicketController controller = loader.getController();
             controller.setTicketTexto(textoTicket);
-
             Stage stage = new Stage();
             stage.setTitle("Ticket");
             stage.setScene(new Scene(root));
@@ -394,6 +440,22 @@ private void cobrar(ActionEvent event) {
             stage.show();
         } catch (IOException e) {
             mostrarAlertaError("Archivo no encontrado", "No se pudo cargar la pantalla del Ticket.");
+            e.printStackTrace();
+        }
+    }
+
+    @FXML
+    private void abrirDescuentos(ActionEvent event) {
+        try {
+            FXMLLoader loader = new FXMLLoader(PantallaPrincipalController.class.getResource("/pantallas/VentanaDescuento.fxml"));
+            Parent root = loader.load();
+            Stage stage = new Stage();
+            stage.setTitle("Descuentos");
+            stage.setScene(new Scene(root));
+            stage.initModality(javafx.stage.Modality.APPLICATION_MODAL);
+            stage.setResizable(false);
+            stage.showAndWait();
+        } catch (IOException e) {
             e.printStackTrace();
         }
     }
@@ -418,10 +480,21 @@ private void cobrar(ActionEvent event) {
 
     @FXML
     public void abrirRecargas(ActionEvent event) {
+        // BR-3: no se permite cobrar recargas sin un turno de caja abierto
+        try {
+            new CorteCajaServicio().exigirTurnoAbierto(this.idUsuarioActual);
+        } catch (IllegalStateException e) {
+            mostrarAlerta(e.getMessage());
+            return;
+        } catch (SQLException e) {
+            e.printStackTrace();
+            mostrarAlertaError("Error de Base de Datos", "No se pudo consultar el turno de caja.");
+            return;
+        }
+
         try {
             FXMLLoader loader = new FXMLLoader(PantallaPrincipalController.class.getResource("/pantallas/Recargas.fxml"));
             Parent root = loader.load();
-
             Stage stage = new Stage();
             stage.setTitle("RECARGAS");
             stage.setScene(new Scene(root));
@@ -435,10 +508,14 @@ private void cobrar(ActionEvent event) {
 
     @FXML
     public void abrirReportes(ActionEvent event) {
+        // BR-1: solo el administrador consulta los reportes de ventas
+        if (nivelUsuarioActual != 1) {
+            mostrarAlerta("Solo el administrador puede consultar los reportes de ventas.");
+            return;
+        }
         try {
             FXMLLoader loader = new FXMLLoader(PantallaPrincipalController.class.getResource("/pantallas/ReporteVentas.fxml"));
             Parent root = loader.load();
-
             Stage stage = new Stage();
             stage.setTitle("Reporte de ventas");
             stage.setScene(new Scene(root));
@@ -449,23 +526,26 @@ private void cobrar(ActionEvent event) {
             e.printStackTrace();
         }
     }
-    @FXML
-    public void abrirDescuentos(ActionEvent event) {
-        try {
-            FXMLLoader loader = new FXMLLoader(PantallaPrincipalController.class.getResource("/pantallas/VentanaDescuento.fxml"));
-            Parent root = loader.load();
 
+    @FXML
+    public void abrirCorteCaja(ActionEvent event) {
+        try {
+            FXMLLoader loader = new FXMLLoader(PantallaPrincipalController.class.getResource("/pantallas/CorteCaja.fxml"));
+            Parent root = loader.load();
+            CorteCajaController controller = loader.getController();
+            controller.configurarUsuario(this.idUsuarioActual);
             Stage stage = new Stage();
-            stage.setTitle("Descuentos");
+            stage.setTitle("Corte de Caja");
             stage.setScene(new Scene(root));
             stage.setResizable(false);
             stage.show();
         } catch (IOException e) {
-            mostrarAlertaError("Archivo no encontrado", "No se pudo abrir la ventana de Descuentos.");
+            mostrarAlertaError("Archivo no encontrado", "No se pudo abrir la ventana de Corte de Caja.");
             e.printStackTrace();
         }
     }
-@FXML
+
+    @FXML
     public void agregarMas(ActionEvent event) {
         try {
             ProductoCarrito seleccionado = tableViewCarrito.getSelectionModel().getSelectedItem();
@@ -478,29 +558,25 @@ private void cobrar(ActionEvent event) {
                     .findFirst()
                     .orElseThrow(() -> new IllegalStateException("El producto original ya no existe."));
 
-            double incremento = 1.0; // Por defecto suma 1 pieza para productos normales
+            double incremento = 1.0;
 
-            // --- NUEVA LÓGICA: Preguntar cuánto sumar si es a granel ---
             if (original instanceof org.uacm.puntodeventa.Clases.ProductoGranel || "Granel".equalsIgnoreCase(original.getTipo())) {
                 try {
-                    // Reutilizamos tu ventana verde
-                    FXMLLoader loader = new FXMLLoader(PantallaPrincipalController.class.getResource("/pantallas/CantidadGranel.fxml")); 
+                    FXMLLoader loader = new FXMLLoader(PantallaPrincipalController.class.getResource("/pantallas/CantidadGranel.fxml"));
                     Parent root = loader.load();
                     CantidadGranelController controller = loader.getController();
-                    
                     Stage stage = new Stage();
                     stage.setScene(new Scene(root));
-                    stage.setTitle("Agregar más peso"); // Título para que el cajero sepa qué hace
-                    stage.initModality(javafx.stage.Modality.APPLICATION_MODAL); 
+                    stage.setTitle("Agregar más peso");
+                    stage.initModality(javafx.stage.Modality.APPLICATION_MODAL);
                     stage.setResizable(false);
-                    stage.showAndWait(); 
-                    
+                    stage.showAndWait();
+
                     double peso = controller.getCantidadFinal();
                     if (peso == -1.0) {
-                        return; // Si le da a "Cancelar", detenemos todo
+                        return;
                     }
-                    incremento = peso; // El peso que escribió en la ventana es lo que vamos a sumar
-                    
+                    incremento = peso;
                 } catch (Exception e) {
                     e.printStackTrace();
                     throw new IllegalStateException("Error al abrir ventana de cantidad a granel.");
@@ -540,29 +616,25 @@ private void cobrar(ActionEvent event) {
                     .findFirst()
                     .orElseThrow(() -> new IllegalStateException("El producto original ya no existe."));
 
-            double decremento = 1.0; // Por defecto resta 1 pieza para productos normales
+            double decremento = 1.0;
 
-            // --- NUEVA LÓGICA: Preguntar cuánto restar si es a granel ---
             if (original instanceof org.uacm.puntodeventa.Clases.ProductoGranel || "Granel".equalsIgnoreCase(original.getTipo())) {
                 try {
-                    // Reutilizamos tu ventana verde
-                    FXMLLoader loader = new FXMLLoader(PantallaPrincipalController.class.getResource("/pantallas/CantidadGranel.fxml")); 
+                    FXMLLoader loader = new FXMLLoader(PantallaPrincipalController.class.getResource("/pantallas/CantidadGranel.fxml"));
                     Parent root = loader.load();
                     CantidadGranelController controller = loader.getController();
-                    
                     Stage stage = new Stage();
                     stage.setScene(new Scene(root));
-                    stage.setTitle("Quitar peso"); // Título para indicar que se va a restar
-                    stage.initModality(javafx.stage.Modality.APPLICATION_MODAL); 
+                    stage.setTitle("Quitar peso");
+                    stage.initModality(javafx.stage.Modality.APPLICATION_MODAL);
                     stage.setResizable(false);
-                    stage.showAndWait(); 
-                    
+                    stage.showAndWait();
+
                     double peso = controller.getCantidadFinal();
                     if (peso == -1.0) {
-                        return; // Si le da a "Cancelar", detenemos todo
+                        return;
                     }
-                    decremento = peso; // El peso que escribió es lo que vamos a restar
-                    
+                    decremento = peso;
                 } catch (Exception e) {
                     e.printStackTrace();
                     throw new IllegalStateException("Error al abrir ventana.");
@@ -591,6 +663,7 @@ private void cobrar(ActionEvent event) {
             }
         }
     }
+
     private void mostrarAlerta(String mensaje) {
         Alert alert = new Alert(Alert.AlertType.WARNING);
         alert.setTitle("Atención");
@@ -618,6 +691,4 @@ private void cobrar(ActionEvent event) {
             e.printStackTrace();
         }
     }
-    
-    
 }

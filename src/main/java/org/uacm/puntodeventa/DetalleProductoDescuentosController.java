@@ -15,6 +15,7 @@ import javafx.fxml.FXML;
 import javafx.scene.control.Label;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
+import org.uacm.puntodeventa.Clases.GestorImagenes;
 import org.uacm.puntodeventa.Clases.Producto;
 import org.uacm.puntodeventa.Clases.ProductoPerecedero;
 
@@ -52,7 +53,7 @@ public class DetalleProductoDescuentosController implements Initializable {
         
 
         if (p.getRutaImag() != null) {
-            imgProducto.setImage(new Image(p.getRutaImag()));
+            imgProducto.setImage(GestorImagenes.cargarImagen(p.getRutaImag(), 150, 150));
         }
     }
 

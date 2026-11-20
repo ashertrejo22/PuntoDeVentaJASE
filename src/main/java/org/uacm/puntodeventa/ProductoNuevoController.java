@@ -25,17 +25,29 @@ import org.uacm.puntodeventa.Clases.Producto;
 import org.uacm.puntodeventa.Clases.ProductoGranel;
 import org.uacm.puntodeventa.Clases.ProductoPerecedero;
 import org.uacm.puntodeventa.Clases.ProductoPanaderia;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 
 public class ProductoNuevoController implements Initializable {
 
-    @FXML private TextField txtFieldNomProducto;
-    @FXML private TextField txtFielPrecioProv;
-    @FXML private ComboBox<String> comboBoxTipPro;
-    @FXML private DatePicker datePickCaducidad;
-    @FXML private TextField txtFieldCantidad;
-    @FXML private Button btnSeleccionarImagen;
-    @FXML private ImageView previewImagen;
-    @FXML private Text txtCantidad;
+    @FXML
+    private TextField txtFieldNomProducto;
+    @FXML
+    private TextField txtFielPrecioProv;
+    @FXML
+    private ComboBox<String> comboBoxTipPro;
+    @FXML
+    private DatePicker datePickCaducidad;
+    @FXML
+    private TextField txtFieldCantidad;
+    @FXML
+    private Button btnSeleccionarImagen;
+    @FXML
+    private ImageView previewImagen;
+    @FXML
+    private Text txtCantidad;
 
     private ObservableList<Producto> productoList;
     private String rutaImagenSeleccionada = null;
@@ -64,15 +76,30 @@ public class ProductoNuevoController implements Initializable {
         FileChooser fileChooser = new FileChooser();
         fileChooser.setTitle("Seleccionar imagen");
         fileChooser.getExtensionFilters().add(
-            new FileChooser.ExtensionFilter("Imágenes", "*.png", "*.jpg", "*.jpeg")
+                new FileChooser.ExtensionFilter("Imágenes", "*.png", "*.jpg", "*.jpeg")
         );
 
         Stage stage = (Stage) btnSeleccionarImagen.getScene().getWindow();
         File file = fileChooser.showOpenDialog(stage);
 
         if (file != null) {
-            rutaImagenSeleccionada = file.toURI().toString();
-            previewImagen.setImage(new Image(rutaImagenSeleccionada));
+            try {
+                
+                Path carpetaDestino = Paths.get("imagenes");
+                Files.createDirectories(carpetaDestino);
+
+                // Limpia espacios del nombre y evita sobrescribir archivos iguales
+                String nombreLimpio = System.currentTimeMillis() + "_" + file.getName().replaceAll("\\s+", "_");
+                Path destino = carpetaDestino.resolve(nombreLimpio);
+
+                Files.copy(file.toPath(), destino, StandardCopyOption.REPLACE_EXISTING);
+
+                // Guardas SOLO el nombre (o "imagenes/" + nombreLimpio) en la BD
+                rutaImagenSeleccionada = nombreLimpio;
+                previewImagen.setImage(new Image(destino.toUri().toString(), 200, 200, true, true));
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
         }
     }
 
@@ -86,15 +113,15 @@ public class ProductoNuevoController implements Initializable {
 
             String precioText = txtFielPrecioProv.getText().trim();
             String cantidadText = txtFieldCantidad.getText().trim();
-            
+
             if (precioText.isEmpty() || cantidadText.isEmpty()) {
                 mostrarMensaje("/pantallas/NumerosValidos.fxml");
                 return;
             }
 
             double precio;
-            double cantidad; 
-            
+            double cantidad;
+
             try {
                 precio = Double.parseDouble(precioText);
                 cantidad = Double.parseDouble(cantidadText);
@@ -130,19 +157,17 @@ public class ProductoNuevoController implements Initializable {
 
             switch (tipo) {
                 case "Perecedero":
-                    nuevoProducto = new ProductoPerecedero(idTemporal, nombre, tipo, cantidad, precio, fecha, "Lote-001", rutaImagenSeleccionada);
+                    nuevoProducto = new ProductoPerecedero(idTemporal, nombre, tipo, cantidad, precio, fecha, "Lote-001", rutaImagenSeleccionada, "Perecedero");
                     break;
                 case "Granel":
-                    nuevoProducto = new ProductoGranel(idTemporal, nombre, tipo, cantidad, precio, "Kg/Lts", rutaImagenSeleccionada);
+                    nuevoProducto = new ProductoGranel(idTemporal, nombre, tipo, cantidad, precio, rutaImagenSeleccionada, "Kg/Lts", "Granel");
                     break;
                 case "Panaderia":
-                    nuevoProducto = new ProductoPanaderia(idTemporal, nombre, tipo, precio, precio, tipo, rutaImagenSeleccionada);
+                    nuevoProducto = new ProductoPanaderia(idTemporal, nombre, tipo, cantidad, precio, rutaImagenSeleccionada);
                     break;
-                        
                 default:
-                    nuevoProducto = new Producto(idTemporal, nombre, tipo, cantidad, precio, rutaImagenSeleccionada);
+                    nuevoProducto = new Producto(idTemporal, nombre, tipo, cantidad, precio, rutaImagenSeleccionada, "General");
                     break;
-                 
             }
             InformacionProductos.getInstance().agregarProducto(nuevoProducto);
             try {
@@ -155,10 +180,10 @@ public class ProductoNuevoController implements Initializable {
                 stageExito.setTitle("Registro Exitoso");
                 stageExito.setResizable(false);
                 stageExito.show();
-                
+
                 Stage currentStage = (Stage) txtFieldNomProducto.getScene().getWindow();
                 currentStage.close();
-                
+
             } catch (Exception e) {
                 e.printStackTrace();
             }

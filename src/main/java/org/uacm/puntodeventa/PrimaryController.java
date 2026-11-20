@@ -16,7 +16,7 @@ import java.io.IOException;
 import java.sql.SQLException;
 
 public class PrimaryController {
-
+    //Pantalla Login
     @FXML private Button btnIniciarSesion;
     @FXML private TextField TxtFieldUsuario;
     @FXML private PasswordField PasswordField;
@@ -41,11 +41,12 @@ public class PrimaryController {
                     throw new SecurityException("¡Usuario o contraseña incorrectos!");
                 }
 
-                // Obtener el nivel del usuario (necesitas una columna "nivel" en Usuario)
-                // Si no tienes nivel, asigna 1 = Administrador, 2 = Empleado según el nombre
+                // Obtener nivel e ID del usuario
                 int nivelUsuario = obtenerNivelUsuario(usuario);
+                int idUsuario = obtenerIdUsuario(usuario); // <-- SE OBTIENE EL ID
 
-                abrirSistemaPrincipal(nivelUsuario, usuario);
+                // Se envían los tres datos a la pantalla principal
+                abrirSistemaPrincipal(idUsuario, nivelUsuario, usuario);
 
             } catch (IllegalArgumentException | SecurityException e) {
                 lblErrores.setStyle("-fx-text-fill: red;");
@@ -62,30 +63,47 @@ public class PrimaryController {
         });
     }
 
+    // NUEVO MÉTODO: Define el ID real según el usuario
+    private int obtenerIdUsuario(String usuario) {
+        // Idealmente, en el futuro puedes hacer un "UsuarioABD.obtenerId(usuario)" 
+        // Por ahora, lo asignamos manualmente según el nombre igual que el nivel
+        if ("Administrador".equalsIgnoreCase(usuario)) {
+            return 1; 
+        } else if ("Empleado".equalsIgnoreCase(usuario)) {
+            return 2; // Asegúrate de que el empleado sea el ID 2 en tu base de datos
+        }
+        return 3;
+    }
+
     private int obtenerNivelUsuario(String usuario) {
-        // Temporal: define niveles según el nombre del usuario
-        // Puedes guardar el nivel en la base de datos (columna "nivel") y leerlo aquí.
         if ("Administrador".equalsIgnoreCase(usuario)) {
             return 1;  // Administrador
         } else if ("Empleado".equalsIgnoreCase(usuario)) {
             return 2;  // Empleado
         }
-        // Si hay otros usuarios, por defecto empleado
         return 2;
     }
 
-    private void abrirSistemaPrincipal(int nivelUsuario, String nombreUsuario) {
+    // SE ACTUALIZÓ: Ahora recibe y envía idUsuario
+    private void abrirSistemaPrincipal(int idUsuario, int nivelUsuario, String nombreUsuario) {
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/pantallas/PantallaPrincipal.fxml"));
             Parent root = loader.load();
             PantallaPrincipalController controller = loader.getController();
-            controller.configurarPermisos(nivelUsuario, nombreUsuario);
+            
+            // SE ACTUALIZÓ: Se pasa el idUsuario a la pantalla principal
+            controller.configurarPermisos(nivelUsuario, nombreUsuario, idUsuario);
+            
             Stage stage = new Stage();
             stage.setTitle("Sistema de Ventas");
             stage.setScene(new Scene(root, 917, 660));
+            stage.setMaximized(true);
             stage.show();
+            
+            // Cerrar la ventana de Login
             Stage actual = (Stage) btnIniciarSesion.getScene().getWindow();
             actual.close();
+            
         } catch (IOException e) {
             mostrarAlertaError("Error de Sistema", "No se pudo cargar la pantalla principal.");
             e.printStackTrace();
@@ -99,8 +117,11 @@ public class PrimaryController {
             Stage stage = new Stage();
             stage.setScene(new Scene(root));
             stage.show();
+            
+            // Cerrar la ventana de Login
             Stage actual = (Stage) btnIniciarSesion.getScene().getWindow();
             actual.close();
+            
         } catch (IOException e) {
             mostrarAlertaError("Error de Sistema", "No se pudo cargar la pantalla de recuperación.");
             e.printStackTrace();
